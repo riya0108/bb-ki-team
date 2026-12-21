@@ -27,6 +27,7 @@ import { articlePlainText } from './editorial/articleText.js';
 import { loadCoverageContext, renderCoverageForPlanner, resolveInternalLinks } from './editorial/coverage.js';
 import { buildBlogPlatformChecks } from './editorial/platformChecks.js';
 import { loadBlogStyleProfile, renderStyleProfileForWriter } from './editorial/styleProfile.js';
+import { requestedWordCount } from './editorial/lengthRequest.js';
 import { writeArticleWithEditorialLoop } from './editorial/writeArticle.js';
 import { InvalidArticleHtmlError } from './errors.js';
 import { buildArticleHtml, slugify } from './htmlBuilder.js';
@@ -132,6 +133,7 @@ export async function runBlogArticle(input: RunBlogArticleInput): Promise<BlogPa
     topic: input.topic,
     articleType: input.articleType,
     constraints: input.constraints ?? null,
+    requestedWordCount: requestedWordCount([input.userMessage, input.constraints].filter(Boolean).join('\n')),
     brief,
     styleGuidance,
     coverageNote: renderCoverageForPlanner(coverageContext.coverage),

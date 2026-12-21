@@ -1,5 +1,5 @@
 import type { LlmClient, Logger } from '@bb/core';
-import { BRAND_BRAIN } from '@bb/core';
+import { BRAND_BRAIN, isClaudeAuthError } from '@bb/core';
 import {
   claimFeatures,
   contentStems,
@@ -149,6 +149,7 @@ export async function critiqueHooks(input: CritiqueHooksInput): Promise<ScoredHo
     );
     critiques = new Map(response.critiques.map((c) => [c.hookId, c]));
   } catch (error) {
+    if (isClaudeAuthError(error)) throw error;
     input.logger.warn(
       { runId: input.runId, stepId, err: error instanceof Error ? error.message : String(error) },
       'Hook critic LLM call failed — ranking on deterministic gates only',

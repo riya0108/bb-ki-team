@@ -1,6 +1,7 @@
 import { classifyChatIntent, loadRecentChatHistory, recordAssistantChatMessage, recordUserChatMessage } from '@bb/chat';
 import type { LlmClient, Logger } from '@bb/core';
 import type { Pool } from '@bb/db';
+import type { BlogPackage } from '@bb/shared-types';
 import type { FetchTool } from '@bb/mcp-client';
 import type { PublishConnector, ScheduleConnector } from '@bb/workflows';
 import { ContentItemNotFoundError, getContentItem, requestPublish, requestSchedule } from '@bb/workflows';
@@ -69,6 +70,15 @@ function needsOpenDraft(context: BlogChatContext): string {
   return context.openContentId;
 }
 
+// The user asked for a length and the draft still fell short after the final
+// editor's expansion pass: say so, and why, instead of shrinking silently.
+function lengthShortfallNote(pkg: BlogPackage): string {
+  const shortfall = pkg.editorialWarnings.find((w) => w.code === 'length_below_request');
+  if (!shortfall) return '';
+  const verified = pkg.claimLedger.filter((c) => c.allowedUse === 'state_as_fact' || c.allowedUse === 'attribute').length;
+  return ` Note: it came out shorter than you asked — ${shortfall.message.split('.')[0]}. Research verified ${verified} claim${verified === 1 ? '' : 's'}, so there was limited checked material to build on; ask me to expand it, or send sources to work from.`;
+}
+
 async function dispatch(
   deps: BlogChatDeps,
   action: BlogChatAction,
@@ -89,7 +99,7 @@ async function dispatch(
         ...deps.research,
         runId,
       });
-      return { reply: `Wrote a blog article: "${pkg.title}". It's now in review.`, result: pkg };
+      return { reply: `Wrote a blog article: "${pkg.title}". It's now in review.${lengthShortfallNote(pkg)}`, result: pkg };
     }
     case 'from_source': {
       const pkg = await runBlogArticleFromSource({

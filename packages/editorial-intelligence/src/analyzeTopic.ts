@@ -1,4 +1,5 @@
 import type { LlmClient, Logger } from '@bb/core';
+import { isClaudeAuthError } from '@bb/core';
 import { classifyHighRiskTopic } from '@bb/qa-gate';
 import type { RiskLevel, UserRequestAnalysis } from '@bb/shared-types';
 import { RiskLevelSchema, UserRequestAnalysisSchema } from '@bb/shared-types';
@@ -151,6 +152,7 @@ export async function analyzeTopic(input: AnalyzeTopicInput): Promise<TopicAnaly
       usedFallback: false,
     };
   } catch (error) {
+    if (isClaudeAuthError(error)) throw error;
     input.logger.warn(
       { runId: input.runId, stepId, err: error instanceof Error ? error.message : String(error) },
       'Topic analysis LLM call failed, using deterministic classification',

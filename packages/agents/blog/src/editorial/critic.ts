@@ -1,4 +1,5 @@
 import type { LlmClient, Logger } from '@bb/core';
+import { isClaudeAuthError } from '@bb/core';
 import type { EditorialArchitecture, EditorialBrief, EditorialQuality } from '@bb/shared-types';
 import { EDITORIAL_HARD_THRESHOLDS, EditorialQualitySchema, isUsableClaim } from '@bb/shared-types';
 import { z } from 'zod';
@@ -165,6 +166,7 @@ ${input.articleText.slice(0, 24000)}`,
       weakestPart: response.weakestPart,
     };
   } catch (error) {
+    if (isClaudeAuthError(error)) throw error;
     input.logger.warn(
       { runId: input.runId, stepId: input.stepId, err: error instanceof Error ? error.message : String(error) },
       'Editorial critic unavailable',

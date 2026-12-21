@@ -83,6 +83,32 @@ export class ClaudeCodeError extends Error {
   }
 }
 
+// The Claude backend rejected our credentials (expired Claude Code login, revoked
+// API key). Unlike a timeout or rate limit this never heals on retry, and quietly
+// falling back to a free-tier model produces a much weaker article — so it is
+// fatal: the fallback client and every pipeline step rethrow it and the job fails
+// with a message telling the operator how to fix it.
+export class ClaudeAuthError extends ClaudeCodeError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ClaudeAuthError';
+  }
+}
+
+const CLAUDE_CODE_AUTH_FAILURE =
+  /failed to authenticate|oauth (access token|session)[^.]*expired|invalid api key|authentication_error|not logged in|please run \/login/i;
+
+export const CLAUDE_CODE_LOGIN_HINT =
+  'Claude Code login on the blog worker Mac has expired or is invalid. Run `claude` then `/login` on that Mac, then send the request again.';
+
+function claudeCodeFailure(message: string): ClaudeCodeError {
+  return CLAUDE_CODE_AUTH_FAILURE.test(message) ? new ClaudeAuthError(`${CLAUDE_CODE_LOGIN_HINT} (${message})`) : new ClaudeCodeError(message);
+}
+
+export function isClaudeAuthError(error: unknown): error is ClaudeAuthError {
+  return error instanceof ClaudeAuthError;
+}
+
 const ResultEventSchema = z.object({
   type: z.literal('result'),
   is_error: z.boolean().default(false),
@@ -288,10 +314,10 @@ export async function runClaudeCode(config: ClaudeCodeConfig, input: ClaudeCodeR
 
     const final = state.result;
     if (!final) {
-      throw new ClaudeCodeError(`claude -p exited ${code ?? 'without a code'} with no result: ${stderr.slice(0, 500)}`);
+      throw claudeCodeFailure(`claude -p exited ${code ?? 'without a code'} with no result: ${stderr.slice(0, 500)}`);
     }
     if (final.is_error || typeof final.result !== 'string' || final.result.length === 0) {
-      throw new ClaudeCodeError(`claude -p returned an error (${final.subtype ?? 'unknown'}): ${(final.result ?? stderr).slice(0, 500)}`);
+      throw claudeCodeFailure(`claude -p returned an error (${final.subtype ?? 'unknown'}): ${(final.result ?? stderr).slice(0, 500)}`);
     }
     logger.info(
       { runId: input.runId, stepId: input.stepId, model: config.model, toolCalls: toolCalls.length, costUsd: final.total_cost_usd ?? null },

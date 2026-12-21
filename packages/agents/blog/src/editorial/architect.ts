@@ -1,4 +1,5 @@
 import type { LlmClient, Logger } from '@bb/core';
+import { isClaudeAuthError } from '@bb/core';
 import { renderBriefForWriter } from '@bb/editorial-intelligence';
 import type { ArticleDepth, EditorialArchitecture, EditorialBrief, EditorialMemory } from '@bb/shared-types';
 import {
@@ -15,6 +16,7 @@ import { z } from 'zod';
 
 import type { ComponentProposal } from './componentDecision.js';
 import { decideComponents } from './componentDecision.js';
+import { depthForWordCount, wordRangeForRequest } from './lengthRequest.js';
 
 // Spec 12/24: the outline comes before the prose. One planner call turns the verified
 // brief into an article architecture (thesis, angles, reader question, mechanism,
@@ -130,6 +132,8 @@ export interface PlanArticleInput {
   topic: string;
   articleType: string;
   constraints: string | null;
+  // Explicit length from the user's request (lengthRequest.ts), or null.
+  requestedWordCount?: number | null;
   brief: EditorialBrief | null;
   styleGuidance: string;
   coverageNote: string;
@@ -141,11 +145,16 @@ export interface PlanArticleInput {
 
 export function reconcileArchitecture(
   response: ArchitectResponse,
-  input: Pick<PlanArticleInput, 'brief' | 'memories'> & { articleType?: string },
+  input: Pick<PlanArticleInput, 'brief' | 'memories' | 'requestedWordCount'> & { articleType?: string },
 ): EditorialArchitecture {
   const usable = new Set((input.brief?.claims ?? []).filter(isUsableClaim).map((c) => c.id));
   const keep = (ids: readonly string[]): string[] => [...new Set(ids.filter((id) => usable.has(id)))];
-  const depth = capDepth(raiseDepth(response.articleDepth, depthFloorFor(input.articleType ?? '', input.brief)), maxDepthFor(input.brief));
+  const requested = input.requestedWordCount ?? null;
+  // The user's explicit length wins over the evidence cap; without one, depth is
+  // inferred and never planned deeper than the verified material.
+  const depth = requested
+    ? depthForWordCount(requested)
+    : capDepth(raiseDepth(response.articleDepth, depthFloorFor(input.articleType ?? '', input.brief)), maxDepthFor(input.brief));
   const sectionCount = response.sectionPlan.length;
   const proposals: ComponentProposal[] = response.componentProposals.map((p) => ({
     ...p,
@@ -157,7 +166,8 @@ export function reconcileArchitecture(
     keyNumberClaimIds: keep(response.keyNumberClaimIds),
     sectionPlan: response.sectionPlan.map((s) => ({ ...s, claimIds: keep(s.claimIds) })),
     articleDepth: depth,
-    targetWordRange: DEPTH_WORD_RANGES[depth],
+    targetWordRange: requested ? wordRangeForRequest(requested) : DEPTH_WORD_RANGES[depth],
+    requestedWordCount: requested,
     mustNotClaim: [...response.mustNotClaim, ...(input.brief?.thingsNotToSay ?? [])].slice(0, 15),
     componentDecisions: decideComponents({ proposals, brief: input.brief, depth, memories: input.memories }),
     source: 'planner',
@@ -166,10 +176,10 @@ export function reconcileArchitecture(
 
 // Planner unavailable (provider outage, quota): a conservative architecture built
 // from the brief alone — no components, depth capped low, clearly marked.
-export function fallbackArchitecture(topic: string, brief: EditorialBrief | null): EditorialArchitecture {
+export function fallbackArchitecture(topic: string, brief: EditorialBrief | null, requestedWordCount: number | null = null): EditorialArchitecture {
   const essence = brief?.storyEssence ?? null;
   const usable = (brief?.claims ?? []).filter(isUsableClaim).sort((a, b) => b.importance - a.importance);
-  const depth = capDepth('standard', maxDepthFor(brief));
+  const depth = requestedWordCount ? depthForWordCount(requestedWordCount) : capDepth('standard', maxDepthFor(brief));
   const plan = [
     { role: 'basic_facts' as const, purpose: 'What happened, precisely.', headingIdea: 'What happened', claimIds: usable.slice(0, 3).map((c) => c.id) },
     ...(essence?.hiddenMechanism ? [{ role: 'mechanism' as const, purpose: 'How it works.', headingIdea: 'How it actually works', claimIds: [] }] : []),
@@ -190,7 +200,8 @@ export function fallbackArchitecture(topic: string, brief: EditorialBrief | null
     keyNumberClaimIds: [],
     sectionPlan: plan,
     articleDepth: depth,
-    targetWordRange: DEPTH_WORD_RANGES[depth],
+    targetWordRange: requestedWordCount ? wordRangeForRequest(requestedWordCount) : DEPTH_WORD_RANGES[depth],
+    requestedWordCount,
     mustNotClaim: brief?.thingsNotToSay ?? [],
     componentDecisions: [],
     priorCoverageDecision: 'new_article',
@@ -212,7 +223,7 @@ export async function planArticle(input: PlanArticleInput): Promise<EditorialArc
             role: 'user',
             content: `Topic: ${input.topic}
 Article type: ${input.articleType}
-${input.constraints ? `User constraints (override inferred style, never accuracy): ${input.constraints}\n` : ''}
+${input.constraints ? `User constraints (override inferred style, never accuracy): ${input.constraints}\n` : ''}${input.requestedWordCount ? `The user asked for about ${input.requestedWordCount} words. Plan enough sections (mechanism, context, history, worked examples, counterargument, what to watch) to carry that length honestly; the depth is set from it.\n` : ''}
 ${briefBlock}
 
 ${input.coverageNote}
@@ -242,10 +253,11 @@ ${input.styleGuidance}`,
     );
     return architecture;
   } catch (error) {
+    if (isClaudeAuthError(error)) throw error;
     input.logger.warn(
       { runId: input.runId, stepId: 'blog-architect', err: error instanceof Error ? error.message : String(error) },
       'Article architect unavailable; using a conservative fallback architecture',
     );
-    return fallbackArchitecture(input.topic, input.brief);
+    return fallbackArchitecture(input.topic, input.brief, input.requestedWordCount ?? null);
   }
 }

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import type { ClaudeBackendConfig } from './anthropicApi.js';
 import { isAnthropicApiConfig, runClaude } from './anthropicApi.js';
-import { renderClaudeCodePrompt } from './claudeCode.js';
+import { isClaudeAuthError, renderClaudeCodePrompt } from './claudeCode.js';
 import type { Env, LlmProviderConfig } from './env.js';
 import type { Logger } from './logger.js';
 
@@ -257,6 +257,7 @@ export function createFallbackLlmClient(
 
   async function complete(input: LlmCompletionInput): Promise<LlmCompletionResult> {
     const attempts: { provider: LlmProviderName; error: string }[] = [];
+    let authFailure: Error | null = null;
     for (const backend of claudeBackends) {
       const provider: LlmProviderName = isAnthropicApiConfig(backend) ? 'anthropic-api' : 'claude-code';
       try {
@@ -270,7 +271,14 @@ export function createFallbackLlmClient(
         const message = error instanceof Error ? error.message : String(error);
         logger.warn({ provider, runId: input.runId, stepId: input.stepId, err: message }, 'Claude backend call failed, trying next provider');
         attempts.push({ provider, error: message });
+        if (isClaudeAuthError(error)) authFailure ??= error;
       }
+    }
+    // A rejected Claude login is never worked around with a free-tier model: the
+    // article would silently come out far weaker. Fail so the operator re-logs in.
+    if (authFailure) {
+      logger.error({ runId: input.runId, stepId: input.stepId, err: authFailure.message }, 'Claude backend authentication failed; not falling back to free-tier providers');
+      throw authFailure;
     }
     for (const spec of providers) {
       try {

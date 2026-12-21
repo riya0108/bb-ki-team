@@ -5,6 +5,7 @@ import { bodyCitedClaimIds } from '../bodyMarkup.js';
 import type { DraftBlogArticleWriterOutput } from '../draftArticle.js';
 
 import { articleProse, plainBody, presentComponentTypes, wordCount } from './articleText.js';
+import { REQUESTED_LENGTH_FLOOR } from './lengthRequest.js';
 
 // Spec 12/13/15/33/50 J: deterministic structure checks — does the article match the
 // depth it was planned at without padding, does the conclusion do more than repeat the
@@ -70,7 +71,14 @@ export function checkStructure(draft: DraftBlogArticleWriterOutput, architecture
     if (words > max * 1.3) {
       warnings.push({ code: 'too_long', severity: 'warn', message: `${words} words against a ${min}-${max} plan — cut what doesn't earn its place.` });
     }
-    if (words < min * 0.55) {
+    const requested = architecture.requestedWordCount;
+    if (requested && words < requested * REQUESTED_LENGTH_FLOOR) {
+      warnings.push({
+        code: 'length_below_request',
+        severity: 'block',
+        message: `${words} words, but the user asked for about ${requested}. Expand with depth (mechanism, context, history, worked examples, counterargument, limits of the evidence) — never padding or invented facts.`,
+      });
+    } else if (!requested && words < min * 0.55) {
       warnings.push({ code: 'too_thin', severity: 'warn', message: `${words} words against a ${min}-${max} plan — the article may be skipping the mechanism or context.` });
     }
     const [minSections, maxSections] = SECTION_LIMITS[architecture.articleDepth];

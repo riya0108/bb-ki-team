@@ -8,6 +8,7 @@ import {
   LlmOutputValidationError,
   createFallbackLlmClient,
 } from './llm.js';
+import { ClaudeAuthError, ClaudeCodeError } from './claudeCode.js';
 import { createLogger } from './logger.js';
 
 const logger = createLogger({ module: 'llm.test' });
@@ -374,5 +375,33 @@ describe('createFallbackLlmClient.completeStructured', () => {
       LlmOutputValidationError,
     );
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('createFallbackLlmClient.complete Claude authentication failures', () => {
+  const env: Env = {
+    databaseUrl: 'x',
+    apiPort: 4000,
+    apiHost: '127.0.0.1',
+    visualAgentEnabled: false,
+    groq: { apiKey: 'q', model: 'groq-model' },
+  };
+  const claude = [{ model: 'opus' }];
+
+  it('fails instead of falling back to free-tier providers when the Claude login is rejected', async () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(jsonResponse(chatCompletion('groq says hi'))));
+    const runClaude = vi.fn(() => Promise.reject(new ClaudeAuthError('login expired')));
+    const client = createFallbackLlmClient(env, logger, { fetchImpl, claude, runClaude });
+
+    await expect(client.complete(baseInput)).rejects.toBeInstanceOf(ClaudeAuthError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('still falls back on transient Claude failures', async () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(jsonResponse(chatCompletion('groq says hi'))));
+    const runClaude = vi.fn(() => Promise.reject(new ClaudeCodeError('claude -p produced no output for 300s')));
+    const client = createFallbackLlmClient(env, logger, { fetchImpl, claude, runClaude });
+
+    await expect(client.complete(baseInput)).resolves.toMatchObject({ provider: 'groq' });
   });
 });

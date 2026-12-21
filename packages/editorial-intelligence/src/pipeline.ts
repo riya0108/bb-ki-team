@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { LlmClient, Logger } from '@bb/core';
+import { isClaudeAuthError } from '@bb/core';
 import type { Pool } from '@bb/db';
 import { findRecentEditorialBrief, listContentItemsByEditorialBriefId, listSources } from '@bb/db';
 import type { FetchTool } from '@bb/mcp-client';
@@ -126,6 +127,7 @@ async function selectHooks(
       runId: input.runId,
       ...(feedback ? { rejectionFeedback: feedback } : {}),
     }).catch((error: unknown) => {
+      if (isClaudeAuthError(error)) throw error;
       deps.logger.warn({ runId: input.runId, stepId: 'editorial-hooks', err: error instanceof Error ? error.message : String(error) }, 'Hook generation failed');
       return [];
     });
@@ -243,6 +245,7 @@ export async function prepareEditorialBrief(deps: EditorialDeps, input: PrepareE
         queries: [...analysis.searchQueries, ...explanatoryQueries, ...counterEvidenceQueries],
         runId,
       }).catch((error: unknown) => {
+        if (isClaudeAuthError(error)) throw error;
         deps.logger.warn(
           { runId, stepId: 'editorial-research-discovery', err: error instanceof Error ? error.message : String(error) },
           'Agentic research discovery failed; continuing with feed research only',
@@ -312,6 +315,7 @@ export async function prepareEditorialBrief(deps: EditorialDeps, input: PrepareE
       budget,
     });
   } catch (error) {
+    if (isClaudeAuthError(error)) throw error;
     deps.logger.warn({ runId, stepId: 'editorial-extract-claims', err: error instanceof Error ? error.message : String(error) }, 'Claim extraction failed');
     return insufficient(userFactsAsUnverifiedClaims(analysis.userRequest.candidateFacts), 'Claim extraction failed; nothing could be verified.');
   }
@@ -342,6 +346,7 @@ export async function prepareEditorialBrief(deps: EditorialDeps, input: PrepareE
     uncertaintyNotes = significance.uncertaintyNotes;
     temporalNotes = significance.temporalNotes;
   } catch (error) {
+    if (isClaudeAuthError(error)) throw error;
     deps.logger.warn({ runId, stepId: 'editorial-significance', err: error instanceof Error ? error.message : String(error) }, 'Significance analysis failed; using ledger-only essence');
     uncertaintyNotes = ['Significance analysis was unavailable; the story essence is a plain restatement of the top verified claim.'];
   }

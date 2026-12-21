@@ -1,4 +1,5 @@
 import type { LlmClient, Logger } from '@bb/core';
+import { isClaudeAuthError } from '@bb/core';
 import { contentStems, extractQuantities, normalizeForMatch, quantitiesMatch, sharedStemCount } from '@bb/qa-gate';
 import type { Claim, EvidenceTier, VerificationStatus } from '@bb/shared-types';
 import { z } from 'zod';
@@ -264,6 +265,7 @@ export async function verifyClaims(input: VerifyClaimsInput): Promise<Claim[]> {
     );
     verdicts = new Map(response.verdicts.map((v) => [v.claimId, v]));
   } catch (error) {
+    if (isClaudeAuthError(error)) throw error;
     input.logger.warn(
       { runId: input.runId, stepId, err: error instanceof Error ? error.message : String(error) },
       'Claim verification LLM call failed — marking every claim UNVERIFIED',

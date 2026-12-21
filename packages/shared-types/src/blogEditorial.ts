@@ -255,6 +255,9 @@ export const EditorialArchitectureSchema = z.object({
   sectionPlan: z.array(SectionPlanSchema).default([]),
   articleDepth: ArticleDepthSchema,
   targetWordRange: z.tuple([z.number().int(), z.number().int()]),
+  // An explicit length the user asked for ("about 3000 words"). When set it decided
+  // articleDepth/targetWordRange, overriding the evidence-based depth cap.
+  requestedWordCount: z.number().int().positive().nullable().default(null),
   mustNotClaim: z.array(z.string()).default([]),
   componentDecisions: z.array(ComponentDecisionSchema).default([]),
   priorCoverageDecision: PriorCoverageDecisionSchema.default('new_article'),

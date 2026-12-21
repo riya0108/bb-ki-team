@@ -1,4 +1,5 @@
 import type { LlmClient, Logger } from '@bb/core';
+import { isClaudeAuthError } from '@bb/core';
 import { revisionNotesFor } from '@bb/editorial-intelligence';
 import type { DriftIssue } from '@bb/qa-gate';
 import { detectMeaningDrift } from '@bb/qa-gate';
@@ -136,6 +137,7 @@ export async function writeArticleWithEditorialLoop(input: WriteArticleInput): P
     try {
       draft = enforceAllowedComponents(await input.write(notes, draft), input.architecture);
     } catch (error) {
+      if (isClaudeAuthError(error)) throw error;
       input.logger.warn(
         { runId: input.runId, stepId: 'blog-final-editor', err: error instanceof Error ? error.message : String(error) },
         'Final editor revision failed; keeping the previous draft',

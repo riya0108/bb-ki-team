@@ -289,7 +289,9 @@ function renderArchitecture(a: EditorialArchitecture): string {
     a.whatWeDontKnow.length > 0 ? `- What we don't know (say so): ${a.whatWeDontKnow.join('; ')}` : null,
     a.keyFactClaimIds.length > 0 ? `- Key facts: ${a.keyFactClaimIds.join(', ')}` : null,
     a.keyNumberClaimIds.length > 0 ? `- Key numbers (give each one meaning): ${a.keyNumberClaimIds.join(', ')}` : null,
-    `- Depth: ${a.articleDepth}, roughly ${a.targetWordRange[0]}-${a.targetWordRange[1]} words if the material genuinely supports it. Completeness over word count; shorter is fine, padding is not.`,
+    a.requestedWordCount
+      ? `- Length: the user asked for about ${a.requestedWordCount} words — write ${a.targetWordRange[0]}-${a.targetWordRange[1]} words of article prose. Reach it with depth: explain the mechanism step by step, give history and context, work through concrete everyday examples, engage the strongest counterargument and the honest limits of the evidence. Never pad, repeat yourself, or invent facts, numbers, studies or quotes to hit the length; anything not in the verified claims is framed as explanation or interpretation, not fact.`
+      : `- Depth: ${a.articleDepth}, roughly ${a.targetWordRange[0]}-${a.targetWordRange[1]} words if the material genuinely supports it. Completeness over word count; shorter is fine, padding is not.`,
     `- Section plan (${a.sectionPlan.length}):`,
     ...a.sectionPlan.map((s, i) => `  ${i}. [${s.role}] ${s.headingIdea} — ${s.purpose}${s.claimIds.length > 0 ? ` (claims: ${s.claimIds.join(', ')})` : ''}`),
     a.mustNotClaim.length > 0 ? `- The article must NOT claim:\n${a.mustNotClaim.map((m) => `  - ${m}`).join('\n')}` : null,

@@ -7,7 +7,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 
 import type { ClaudeCodeConfig, ClaudeCodeRunInput, ClaudeCodeRunResult, ClaudeCodeToolCall } from './claudeCode.js';
-import { ClaudeCodeError, runClaudeCode } from './claudeCode.js';
+import { ClaudeAuthError, ClaudeCodeError, runClaudeCode } from './claudeCode.js';
 import type { Logger } from './logger.js';
 
 // The Blog agent's hosted Claude backend: the Anthropic Messages API with an API key,
@@ -204,6 +204,9 @@ export async function runAnthropicApi(
     if (error instanceof ClaudeCodeError) throw error;
     // Typed SDK errors carry the HTTP status; surface it so the fallback log is useful.
     if (error instanceof Anthropic.APIError) {
+      if (error.status === 401 || error.status === 403) {
+        throw new ClaudeAuthError(`Anthropic API rejected the key (HTTP ${error.status}). Check ANTHROPIC_API_KEY, then send the request again. (${error.message.slice(0, 200)})`);
+      }
       throw new ClaudeCodeError(`Anthropic API error ${error.status ?? 'network'}: ${error.message.slice(0, 300)}`);
     }
     throw new ClaudeCodeError(`Anthropic API call failed: ${error instanceof Error ? error.message : String(error)}`);
